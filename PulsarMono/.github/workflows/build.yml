@@ -1,0 +1,80 @@
+name: Build Pulsar Mono
+
+# Builds real, installable plugin binaries in the cloud - no local JUCE
+# install or Xcode/Visual Studio required on your machine. After a run
+# finishes, open the run under the "Actions" tab on GitHub and download
+# the zipped binaries from "Artifacts" at the bottom of the page.
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: macOS-VST3-AU
+          - os: windows-latest
+            name: Windows-VST3
+          - os: ubuntu-latest
+            name: Linux-VST3
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout Pulsar Mono
+        uses: actions/checkout@v4
+
+      - name: Checkout JUCE
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: master
+          path: JUCE
+
+      - name: Install Linux audio/GUI dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev \
+            ladspa-sdk libcurl4-openssl-dev libfreetype6-dev libx11-dev \
+            libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libwebkit2gtk-4.1-dev libglu1-mesa-dev
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Collect binaries (macOS)
+        if: matrix.os == 'macos-latest'
+        run: |
+          mkdir -p out
+          cp -R build/PulsarMono_artefacts/Release/VST3/*.vst3 out/ || true
+          cp -R build/PulsarMono_artefacts/Release/AU/*.component out/ || true
+          cp -R build/PulsarMono_artefacts/Release/Standalone/*.app out/ || true
+
+      - name: Collect binaries (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          mkdir -p out
+          cp -R build/PulsarMono_artefacts/Release/VST3/*.vst3 out/ || true
+          cp -R build/PulsarMono_artefacts/Release/Standalone/*.exe out/ || true
+
+      - name: Collect binaries (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          mkdir -p out
+          cp -R build/PulsarMono_artefacts/Release/VST3/*.vst3 out/ || true
+          cp -R build/PulsarMono_artefacts/Release/Standalone/PulsarMono out/ || true
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulsarMono-${{ matrix.name }}
+          path: out/
